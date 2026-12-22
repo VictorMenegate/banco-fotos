@@ -33,12 +33,20 @@ export function dHash(p: Pixels): string {
   return bits.replace(/.{4}/g, (q) => parseInt(q, 2).toString(16))
 }
 
-const UNS = Array.from({ length: 16 }, (_, n) => (n & 1) + ((n >> 1) & 1) + ((n >> 2) & 1) + (n >> 3))
+const palavras = (h: string) => Array.from({ length: Math.ceil(h.length / 8) }, (_, i) => parseInt(h.slice(i * 8, i * 8 + 8), 16) | 0)
+function uns(v: number) {
+  v -= (v >>> 1) & 0x55555555
+  v = (v & 0x33333333) + ((v >>> 2) & 0x33333333)
+  return Math.imul((v + (v >>> 4)) & 0x0f0f0f0f, 0x01010101) >>> 24
+}
+function diferem(a: number[], b: number[]) {
+  let d = 0
+  for (let i = 0; i < a.length; i++) d += uns(a[i]! ^ b[i]!)
+  return d
+}
 export function distancia(a: string, b: string): number {
   if (a.length !== b.length) throw new RangeError('Hashes de tamanhos diferentes')
-  let d = 0
-  for (let i = 0; i < a.length; i++) d += UNS[parseInt(a[i]!, 16) ^ parseInt(b[i]!, 16)]!
-  return d
+  return diferem(palavras(a), palavras(b))
 }
 
 /** Percentual (0 a 100) da moldura externa que é branca. */
@@ -68,12 +76,14 @@ export const chavePar = (a: number, b: number) => (a < b ? `${a}-${b}` : `${b}-$
 export function agrupar(itens: { id: number; dhash: string }[], tolerancia: number, dispensados: ReadonlySet<string> = new Set()): Grupo[] {
   const pares: Par[] = []
   const perto = new Map<string, number>()
+  // Hash lido uma vez só: o laço passa por todos os pares.
+  const lidos = itens.map((i) => palavras(i.dhash))
   for (let i = 0; i < itens.length; i++) for (let j = i + 1; j < itens.length; j++) {
-    const a = itens[i]!, b = itens[j]!
-    const chave = chavePar(a.id, b.id)
-    if (dispensados.has(chave)) continue
-    const d = distancia(a.dhash, b.dhash)
-    if (d <= tolerancia) { pares.push({ a: a.id, b: b.id, distancia: d }); perto.set(chave, d) }
+    const d = diferem(lidos[i]!, lidos[j]!)
+    if (d > tolerancia) continue
+    const a = itens[i]!.id, b = itens[j]!.id
+    const chave = chavePar(a, b)
+    if (!dispensados.has(chave)) { pares.push({ a, b, distancia: d }); perto.set(chave, d) }
   }
   pares.sort((x, y) => x.distancia - y.distancia || x.a - y.a || x.b - y.b)
   const grupoDe = new Map<number, number[]>()
